@@ -1,4 +1,4 @@
-﻿# Luminex Browser
+# Luminex Browser
 
 Browser Android leggero a scheda singola.
 

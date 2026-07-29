@@ -1,4 +1,4 @@
-﻿package com.dimitriazzarone.luminex;
+package com.dimitriazzarone.luminex;
 
 import android.app.Activity;
 import android.content.Intent;

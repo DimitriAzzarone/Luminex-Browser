@@ -1,4 +1,4 @@
-﻿name: Build Luminex APK
+name: Build Luminex APK
 
 on:
   workflow_dispatch:
