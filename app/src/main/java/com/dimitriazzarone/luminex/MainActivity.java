@@ -3,6 +3,8 @@ package com.dimitriazzarone.luminex;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -42,6 +44,11 @@ public class MainActivity extends Activity {
 
     private static final String HOME = "https://www.google.com/";
     private static final int MAX_TABS = 10;
+    private static final String PREFS = "luminex_prefs";
+    private static final String PREF_THEME = "theme";
+    private static final String THEME_LIGHT = "light";
+    private static final String THEME_DARK = "dark";
+    private static final String THEME_SYSTEM = "system";
 
     private final List<TabState> tabs = new ArrayList<>();
 
@@ -65,6 +72,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        currentTheme = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_THEME, THEME_SYSTEM);
         buildInterface();
 
         Uri incoming = getIntent().getData();
@@ -72,9 +80,15 @@ public class MainActivity extends Activity {
     }
 
     private void buildInterface() {
+        boolean dark = isDarkTheme();
+        int backgroundColor = dark ? Color.rgb(7, 20, 38) : Color.rgb(245, 247, 250);
+        int barColor = dark ? Color.rgb(16, 29, 53) : Color.rgb(225, 230, 238);
+        int fieldColor = dark ? Color.rgb(24, 37, 65) : Color.WHITE;
+        int textColor = dark ? Color.WHITE : Color.rgb(25, 30, 40);
+        int hintColor = dark ? Color.LTGRAY : Color.DKGRAY;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.rgb(7, 20, 38));
+        root.setBackgroundColor(backgroundColor);
 
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -84,9 +98,9 @@ public class MainActivity extends Activity {
         addressBar = new EditText(this);
         addressBar.setSingleLine(true);
         addressBar.setHint("Cerca o digita un indirizzo");
-        addressBar.setTextColor(Color.WHITE);
-        addressBar.setHintTextColor(Color.LTGRAY);
-        addressBar.setBackgroundColor(Color.rgb(24, 37, 65));
+        addressBar.setTextColor(textColor);
+        addressBar.setHintTextColor(hintColor);
+        addressBar.setBackgroundColor(fieldColor);
         addressBar.setPadding(dp(16), 0, dp(16), 0);
         addressBar.setImeOptions(EditorInfo.IME_ACTION_GO);
 
@@ -107,7 +121,7 @@ public class MainActivity extends Activity {
         LinearLayout bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.HORIZONTAL);
         bottomBar.setGravity(Gravity.CENTER);
-        bottomBar.setBackgroundColor(Color.rgb(16, 29, 53));
+        bottomBar.setBackgroundColor(barColor);
 
         Button back = makeButton("‹");
         Button forward = makeButton("›");
@@ -604,4 +618,11 @@ public class MainActivity extends Activity {
         float density = getResources().getDisplayMetrics().density;
         return Math.round(value * density);
     }
+    private boolean isDarkTheme() {
+        if (THEME_DARK.equals(currentTheme)) return true;
+        if (THEME_LIGHT.equals(currentTheme)) return false;
+        int nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return nightMode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
 }
