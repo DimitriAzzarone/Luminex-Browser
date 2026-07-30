@@ -504,7 +504,7 @@ public class MainActivity extends Activity {
 
     private void requestAutofill() {
         try {
-            AutofillManager autofillManager = (AutofillManager) getSystemService(AUTOFILL_MANAGER_SERVICE);
+            AutofillManager autofillManager = (AutofillManager) getSystemService(Activity.AUTOFILL_MANAGER_SERVICE);
             if (autofillManager != null && webView != null) autofillManager.requestAutofill(webView);
         } catch (Exception ignored) {
         }
