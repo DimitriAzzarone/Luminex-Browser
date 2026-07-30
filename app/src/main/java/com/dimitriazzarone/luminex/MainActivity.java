@@ -821,7 +821,7 @@ public class MainActivity extends Activity {
                 }).show();
     }
 
-    private void confirmDisableJavaScript(Switch javaScriptSwitch, boolean[] internalUpdate) {
+    private void confirmDisableJavaScript(android.widget.CompoundButton javaScriptSwitch, boolean[] internalUpdate) {
         new AlertDialog.Builder(this)
                 .setTitle("Disattivare JavaScript?")
                 .setMessage("Molti siti, accessi, moduli e pagamenti possono smettere di funzionare. La modifica sarà applicata a tutte le schede aperte.")
