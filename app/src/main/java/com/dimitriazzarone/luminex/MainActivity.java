@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
 
     private int activeTabIndex = -1;
     private boolean liteMode = false;
+    private String currentTheme = THEME_SYSTEM;
 
     private static class TabState {
         String title = "Nuova scheda";
