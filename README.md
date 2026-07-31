@@ -70,3 +70,13 @@ La sessione privata è una separazione applicativa delle schede e della cronolog
 Il Gradle 9.0 eventualmente installato in Termux può essere incompatibile con AGP 8.7.3 e non deve essere considerato la verifica principale del progetto.
 
 Il workflow `.github/workflows/android.yml` usa Java 17 e Gradle 8.9, verifica prima il progetto con `gradle projects --stacktrace`, quindi compila i push sui rami `main`, `codex/luminex-browser` e `luminex-v2`, oltre alle pull request verso `main` e `luminex-v2`. L'APK debug viene caricato come artifact. La verifica principale è il risultato reale dei log GitHub Actions; il progetto non deve essere dichiarato compilato finché il workflow non restituisce `BUILD SUCCESSFUL`.
+
+## Download di file
+
+Luminex usa il `DownloadManager` di Android per accodare download esplicitamente richiesti dall'utente da normali URL HTTP o HTTPS. I file vengono salvati nella cartella pubblica **Download** del dispositivo e restano visibili nel gestore Download Android. Quando disponibili, la richiesta trasferisce il `User-Agent`, i cookie di sessione della WebView e un `Referer` HTTP/HTTPS valido. Il nome è ricavato dall'URL o dall'header `Content-Disposition`, quindi PDF, ZIP e documenti normali sono supportati quando il server espone un URL realmente scaricabile.
+
+Su Android 7, 8 e 9 viene richiesto il solo permesso di scrittura legacy necessario alla cartella Download pubblica; il permesso è limitato nel Manifest a `maxSdkVersion="28"`. Android 10 e versioni successive non ricevono questa richiesta. Non vengono richiesti `READ_EXTERNAL_STORAGE`, `MANAGE_EXTERNAL_STORAGE` o accesso generale ai file.
+
+I download avviati esplicitamente durante una sessione privata possono essere salvati, ma non vengono registrati nella cronologia interna di Luminex. Il file rimane comunque visibile nella cartella Download e nel gestore Download Android.
+
+Il listener standard non gestisce automaticamente URL `blob:`, `data:` o `file:`, contenuti DRM, streaming segmentato, file prodotti soltanto da JavaScript, richieste che richiedono POST o download impediti dal sito. Luminex mostra un limite chiaro per schemi non HTTP/HTTPS e non tenta di aggirare protezioni, estrarre audio/video o bypassare DRM. Il supporto non può essere garantito quando il sito impedisce il download o richiede un flusso diverso da una normale richiesta GET.

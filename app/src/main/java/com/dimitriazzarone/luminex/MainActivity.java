@@ -1,6 +1,8 @@
 package com.dimitriazzarone.luminex;
+import android.Manifest;
 
 import android.app.Activity;
+import android.app.DownloadManager;
 import android.app.AlertDialog;
 import android.app.PictureInPictureParams;
 import android.app.UiModeManager;
@@ -9,6 +11,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.database.Cursor;
@@ -21,6 +24,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.provider.Settings;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -30,6 +34,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.autofill.AutofillManager;
 import android.webkit.CookieManager;
+import android.webkit.URLUtil;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -81,6 +86,7 @@ public class MainActivity extends Activity {
     private static final String UI_COMPACT = "compact";
     private static final String UI_NORMAL = "normal";
     private static final String UI_LARGE = "large";
+    private static final int REQUEST_WRITE_DOWNLOAD_PERMISSION = 4107;
 
     private static final String[] CONSERVATIVE_AD_HOST_PARTS = {
         "doubleclick.net", "googlesyndication.com", "googleadservices.com",
@@ -107,11 +113,31 @@ public class MainActivity extends Activity {
     private int tabLimit;
     private int sessionBlockedCount;
     private float uiScale = 1f;
+    private PendingDownload pendingDownload;
     private WebView secondaryWebView;
     private SharedPreferences prefs;
     private HistoryDb historyDb;
     private final ArrayList<Tab> normalSessionTabs = new ArrayList<>();
     private int normalSessionActiveTab = -1;
+
+    private static class PendingDownload {
+        final String url;
+        final String userAgent;
+        final String contentDisposition;
+        final String mimeType;
+        final long contentLength;
+        final String referer;
+
+        PendingDownload(String url, String userAgent, String contentDisposition,
+                        String mimeType, long contentLength, String referer) {
+            this.url = url;
+            this.userAgent = userAgent;
+            this.contentDisposition = contentDisposition;
+            this.mimeType = mimeType;
+            this.contentLength = contentLength;
+            this.referer = referer;
+        }
+    }
 
     private static class Tab {
         String title = "Nuova scheda";
@@ -340,7 +366,88 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) ->
+                handleDownloadRequest(webView, url, userAgent, contentDisposition, mimeType, contentLength));
+
         return webView;
+    }
+
+    private void handleDownloadRequest(WebView sourceView, String url, String userAgent,
+                                       String contentDisposition, String mimeType, long contentLength) {
+        if (!isHttpUrl(url)) {
+            Toast.makeText(this, "Download non supportato: sono ammessi soltanto URL HTTP o HTTPS.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        String referer = sourceView == null ? null : sourceView.getUrl();
+        PendingDownload request = new PendingDownload(url, userAgent, contentDisposition, mimeType, contentLength, referer);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                && Build.VERSION.SDK_INT <= Build.VERSION_CODES.P
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            pendingDownload = request;
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_WRITE_DOWNLOAD_PERMISSION);
+            return;
+        }
+        enqueueDownload(request);
+    }
+
+    private void enqueueDownload(PendingDownload pending) {
+        if (pending == null || !isHttpUrl(pending.url)) {
+            Toast.makeText(this, "Impossibile avviare il download: URL non valido.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            Uri uri = Uri.parse(pending.url);
+            String fileName = sanitizeDownloadFileName(URLUtil.guessFileName(
+                    pending.url, pending.contentDisposition, pending.mimeType));
+            DownloadManager.Request request = new DownloadManager.Request(uri);
+            request.setTitle(fileName);
+            request.setDescription(pending.contentLength > 0
+                    ? "Download di " + fileName + " (" + readableBytes(pending.contentLength) + ")"
+                    : "Download di " + fileName);
+            if (!TextUtils.isEmpty(pending.mimeType)) request.setMimeType(pending.mimeType);
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.allowScanningByMediaScanner();
+            request.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI | DownloadManager.Request.NETWORK_MOBILE);
+            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
+            if (!TextUtils.isEmpty(pending.userAgent)) request.addRequestHeader("User-Agent", pending.userAgent);
+            String cookies = CookieManager.getInstance().getCookie(pending.url);
+            if (!TextUtils.isEmpty(cookies)) request.addRequestHeader("Cookie", cookies);
+            if (isHttpUrl(pending.referer)) request.addRequestHeader("Referer", pending.referer);
+
+            DownloadManager manager = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            if (manager == null) throw new RuntimeException("DownloadManager non disponibile");
+            manager.enqueue(request);
+            Toast.makeText(this, "Download accodato: " + fileName, Toast.LENGTH_LONG).show();
+        } catch (IllegalArgumentException error) {
+            showDownloadError(error);
+        } catch (SecurityException error) {
+            showDownloadError(error);
+        } catch (RuntimeException error) {
+            showDownloadError(error);
+        }
+    }
+
+    private String sanitizeDownloadFileName(String guessedName) {
+        String value = TextUtils.isEmpty(guessedName) ? "download-" + System.currentTimeMillis() : guessedName;
+        value = value.replaceAll("[\\/\\p{Cntrl}]", "_").replace("..", "_").trim();
+        while (value.startsWith(".")) value = value.substring(1);
+        if (value.isEmpty() || ".".equals(value) || "..".equals(value)) value = "download-" + System.currentTimeMillis();
+        return value.length() > 180 ? value.substring(value.length() - 180) : value;
+    }
+
+    private String readableBytes(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        double value = bytes;
+        String[] units = {"KB", "MB", "GB", "TB"};
+        int index = -1;
+        do { value /= 1024d; index++; } while (value >= 1024d && index < units.length - 1);
+        return String.format(Locale.getDefault(), "%.1f %s", value, units[index]);
+    }
+
+    private void showDownloadError(RuntimeException error) {
+        String detail = TextUtils.isEmpty(error.getMessage()) ? error.getClass().getSimpleName() : error.getMessage();
+        Toast.makeText(this, "Download non avviato: " + detail, Toast.LENGTH_LONG).show();
     }
 
     private boolean isBlockableRequest(Tab tab, WebResourceRequest request) {
@@ -1324,6 +1431,19 @@ public class MainActivity extends Activity {
             resolveTheme();
             applyTheme();
             refreshBrowserArea();
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_WRITE_DOWNLOAD_PERMISSION && pendingDownload != null) {
+            PendingDownload request = pendingDownload;
+            pendingDownload = null;
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                enqueueDownload(request);
+            } else {
+                Toast.makeText(this, "Permesso negato: il download non è stato avviato.", Toast.LENGTH_LONG).show();
+            }
         }
     }
 
