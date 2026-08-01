@@ -1119,6 +1119,7 @@ public class MainActivity extends Activity {
         panel.addView(info);
         addSettingButton(panel, "Apri ChatGPT", v -> openExternal("https://chatgpt.com"));
         addSettingButton(panel, "Apri Gemini", v -> openExternal("https://gemini.google.com"));
+        addSettingButton(panel, "Apri Claude", v -> openExternal("https://claude.ai"));
         addSettingButton(panel, "Riassumi", v -> startAiTask("Riassumi", "Riassumi il seguente contenuto in modo fedele e conciso, evidenziando i punti principali:"));
         addSettingButton(panel, "Spiega in modo semplice", v -> startAiTask("Spiega in modo semplice", "Spiega il seguente contenuto con parole semplici, esempi chiari e senza dare per scontate conoscenze specialistiche:"));
         addSettingButton(panel, "Crea appunti", v -> startAiTask("Crea appunti", "Trasforma il seguente contenuto in appunti ordinati con titoli, concetti chiave e punti essenziali:"));
@@ -1140,11 +1141,21 @@ public class MainActivity extends Activity {
     }
 
     private void chooseAiService(String taskName, String prompt) {
-        String[] services = {"ChatGPT", "Gemini"};
+        String[] services = {"ChatGPT", "Gemini", "Claude"};
         new AlertDialog.Builder(this).setTitle(taskName + ": scegli servizio")
                 .setItems(services, (d, which) -> {
-                    String service = which == 1 ? "Gemini" : "ChatGPT";
-                    String url = which == 1 ? "https://gemini.google.com" : "https://chatgpt.com";
+                    String service;
+                    String url;
+                    if (which == 1) {
+                        service = "Gemini";
+                        url = "https://gemini.google.com";
+                    } else if (which == 2) {
+                        service = "Claude";
+                        url = "https://claude.ai";
+                    } else {
+                        service = "ChatGPT";
+                        url = "https://chatgpt.com";
+                    }
                     confirmAiHandoff(service, url, prompt);
                 }).show();
     }
