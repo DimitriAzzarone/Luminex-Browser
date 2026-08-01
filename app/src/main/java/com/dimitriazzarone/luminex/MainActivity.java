@@ -176,7 +176,6 @@ public class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptCookie(true);
         buildUi();
         restoreTabs();
-        checkAutofillStatus();
     }
 
     private void buildUi() {
