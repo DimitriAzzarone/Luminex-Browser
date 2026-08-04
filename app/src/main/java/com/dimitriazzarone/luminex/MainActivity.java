@@ -115,6 +115,8 @@ public class MainActivity extends Activity {
     private float uiScale = 1f;
     private PendingDownload pendingDownload;
     private WebView secondaryWebView;
+    private android.webkit.ValueCallback<Uri[]> fileChooserCallback;
+    private static final int REQUEST_FILE_CHOOSER = 4108;
     private SharedPreferences prefs;
     private HistoryDb historyDb;
     private final ArrayList<Tab> normalSessionTabs = new ArrayList<>();
@@ -289,7 +291,7 @@ public class MainActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setSupportMultipleWindows(true);
-        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(true);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) settings.setSafeBrowsingEnabled(true);
 
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, !liteMode);
@@ -304,6 +306,33 @@ public class MainActivity extends Activity {
                 tab.title = TextUtils.isEmpty(title) ? "Scheda" : title;
                 updateTabLabel(tab);
                 saveTabs();
+            }
+
+            @Override
+            public boolean onShowFileChooser(
+                    WebView webView,
+                    android.webkit.ValueCallback<Uri[]> filePathCallback,
+                    WebChromeClient.FileChooserParams fileChooserParams
+            ) {
+                if (fileChooserCallback != null) {
+                    fileChooserCallback.onReceiveValue(null);
+                }
+
+                fileChooserCallback = filePathCallback;
+
+                try {
+                    Intent intent = fileChooserParams.createIntent();
+                    startActivityForResult(intent, REQUEST_FILE_CHOOSER);
+                    return true;
+                } catch (Exception error) {
+                    fileChooserCallback = null;
+                    Toast.makeText(
+                            MainActivity.this,
+                            "Impossibile aprire il selettore file.",
+                            Toast.LENGTH_LONG
+                    ).show();
+                    return false;
+                }
             }
 
             @Override public boolean onCreateWindow(WebView view, boolean dialog, boolean userGesture, android.os.Message resultMsg) {
@@ -1455,6 +1484,25 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Permesso negato: il download non è stato avviato.", Toast.LENGTH_LONG).show();
             }
         }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQUEST_FILE_CHOOSER) {
+            android.webkit.ValueCallback<Uri[]> callback = fileChooserCallback;
+            fileChooserCallback = null;
+
+            if (callback != null) {
+                Uri[] results = WebChromeClient.FileChooserParams.parseResult(
+                        resultCode,
+                        data
+                );
+                callback.onReceiveValue(results);
+            }
+            return;
+        }
+
+        super.onActivityResult(requestCode, resultCode, data);
     }
 
     @Override public void onBackPressed() {
