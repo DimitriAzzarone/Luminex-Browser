@@ -1,6 +1,8 @@
-# Luminex Browser V2
+# Luminex Browser V3 Desktop
 
 Browser Android basato su Java, Android WebView, SQLite e interfaccia Android nativa, senza framework o librerie esterne aggiuntive.
+
+Questa versione nasce dal ramo stabile V2 e ne mantiene le funzioni, aggiungendo in modo isolato una modalità desktop persistente per i siti.
 
 ## Base tecnica
 
@@ -40,6 +42,16 @@ Browser Android basato su Java, Android WebView, SQLite e interfaccia Android na
 - acquisizione del testo selezionato tramite `evaluateJavascript`, oppure inserimento manuale quando non disponibile
 - costruzione del prompt, scelta del servizio, conferma esplicita, copia negli appunti e apertura del servizio, senza chiavi API e senza invio automatico
 - workflow GitHub Actions attivo anche su `luminex-v2`, con Java 17, Gradle 8.9, build debug reale e upload dell'APK come artifact
+
+## Prima funzione V3 Desktop
+
+- interruttore persistente "Modalità desktop per i siti" nelle impostazioni
+- applicazione del profilo desktop a tutte le WebView aperte e alle nuove schede
+- ripristino dello User-Agent Android quando la modalità desktop viene disattivata
+- conservazione della versione reale di Chromium presente nella WebView del dispositivo
+- richiesta esplicita di ricaricare la pagina dopo il cambio di modalità
+
+La modalità desktop modifica lo User-Agent e la disposizione iniziale della pagina, ma non può obbligare un sito a offrire tutte le funzioni della propria versione per PC.
 
 ## Limiti tecnici dichiarati
 

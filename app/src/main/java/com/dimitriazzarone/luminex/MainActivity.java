@@ -80,6 +80,7 @@ public class MainActivity extends Activity {
     private static final String PREF_SPLIT = "split_mode";
     private static final String PREF_TABS = "saved_tabs";
     private static final String PREF_JAVASCRIPT = "javascript_enabled";
+    private static final String PREF_DESKTOP_MODE = "desktop_mode";
     private static final String THEME_AUTO = "auto";
     private static final String THEME_LIGHT = "light";
     private static final String THEME_DARK = "dark";
@@ -109,6 +110,7 @@ public class MainActivity extends Activity {
     private boolean adBlockEnabled;
     private boolean historyEnabled;
     private boolean javaScriptEnabled;
+    private boolean desktopMode;
     private boolean privateMode;
     private int tabLimit;
     private int sessionBlockedCount;
@@ -172,6 +174,7 @@ public class MainActivity extends Activity {
         liteMode = prefs.getBoolean(PREF_LITE, false);
         historyEnabled = prefs.getBoolean(PREF_HISTORY, true);
         javaScriptEnabled = prefs.getBoolean(PREF_JAVASCRIPT, true);
+        desktopMode = prefs.getBoolean(PREF_DESKTOP_MODE, false);
         splitMode = prefs.getBoolean(PREF_SPLIT, false);
         resolveTheme();
 
@@ -292,6 +295,7 @@ public class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setSupportMultipleWindows(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        applyDesktopModeToWebView(webView);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) settings.setSafeBrowsingEnabled(true);
 
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, !liteMode);
@@ -877,6 +881,13 @@ public class MainActivity extends Activity {
         });
         panel.addView(javaScript, new LinearLayout.LayoutParams(-1, du(52)));
 
+        Switch desktop = new Switch(this);
+        desktop.setText("Modalità desktop per i siti");
+        desktop.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, du(15));
+        desktop.setChecked(desktopMode);
+        desktop.setOnCheckedChangeListener((button, checked) -> setDesktopMode(checked));
+        panel.addView(desktop, new LinearLayout.LayoutParams(-1, du(52)));
+
         addSettingButton(panel, "Impostazioni Autofill Android", v -> openAutofillSettings());
         new AlertDialog.Builder(this).setTitle("Impostazioni Luminex").setView(panel).setPositiveButton("Chiudi", null).show();
     }
@@ -983,6 +994,30 @@ public class MainActivity extends Activity {
         for (Tab tab : tabs) applyLiteToWebView(tab.webView);
         if (secondaryWebView != null) applyLiteToWebView(secondaryWebView);
         Toast.makeText(this, "Modalità Lite " + (enabled ? "attiva" : "disattiva") + ". Ricarica le pagine.", Toast.LENGTH_LONG).show();
+    }
+
+    private void setDesktopMode(boolean enabled) {
+        desktopMode = enabled;
+        prefs.edit().putBoolean(PREF_DESKTOP_MODE, enabled).apply();
+        for (Tab tab : tabs) applyDesktopModeToWebView(tab.webView);
+        if (secondaryWebView != null) applyDesktopModeToWebView(secondaryWebView);
+        promptReloadPage("Modalità desktop " + (enabled ? "attivata" : "disattivata") + " su tutte le schede.");
+    }
+
+    private void applyDesktopModeToWebView(WebView webView) {
+        WebSettings settings = webView.getSettings();
+        if (!desktopMode) {
+            settings.setUserAgentString(null);
+            return;
+        }
+        String userAgent = WebSettings.getDefaultUserAgent(this)
+                .replaceAll("\\s*;\\s*wv", "")
+                .replaceAll("\\([^)]*Android[^)]*\\)", "(X11; Linux x86_64)")
+                .replace(" Version/4.0", "")
+                .replace(" Mobile", "");
+        settings.setUserAgentString(userAgent);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(true);
     }
 
     private void applyLiteToWebView(WebView webView) {

@@ -7,10 +7,12 @@ on:
       - main
       - codex/luminex-browser
       - luminex-v2
+      - luminex-v3-desktop
   pull_request:
     branches:
       - main
       - luminex-v2
+      - luminex-v3-desktop
 
 jobs:
   build:
