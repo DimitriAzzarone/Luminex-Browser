@@ -69,6 +69,7 @@ import java.util.Set;
 
 public class MainActivity extends Activity {
     private static final String HOME_URL = "https://www.google.com";
+    private static final String CONTROL_SCHEME = "luminex";
     private static final String PREFS = "luminex_v2_preferences";
     private static final String PREF_THEME = "theme";
     private static final String PREF_TAB_LIMIT = "tab_limit";
@@ -181,6 +182,13 @@ public class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptCookie(true);
         buildUi();
         restoreTabs();
+        handleControlIntent(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleControlIntent(intent);
     }
 
     private void buildUi() {
@@ -687,6 +695,61 @@ public class MainActivity extends Activity {
         splitMode = !splitMode;
         prefs.edit().putBoolean(PREF_SPLIT, splitMode).apply();
         refreshBrowserArea();
+    }
+
+    private void handleControlIntent(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
+        Uri data = intent.getData();
+        if (data == null || !CONTROL_SCHEME.equalsIgnoreCase(data.getScheme())) return;
+
+        String command = data.getHost();
+        if (TextUtils.isEmpty(command)) {
+            showControlError("Comando Luminex non valido");
+            return;
+        }
+
+        switch (command.toLowerCase(Locale.ROOT)) {
+            case "open": {
+                String url = data.getQueryParameter("url");
+                if (!isHttpUrl(url)) {
+                    showControlError("Sono ammessi solo indirizzi http o https");
+                    return;
+                }
+                loadCurrent(url);
+                break;
+            }
+            case "new-tab": {
+                String url = data.getQueryParameter("url");
+                if (TextUtils.isEmpty(url)) url = HOME_URL;
+                if (!isHttpUrl(url)) {
+                    showControlError("Sono ammessi solo indirizzi http o https");
+                    return;
+                }
+                newTab(url);
+                break;
+            }
+            case "back":
+                goBack();
+                break;
+            case "forward":
+                goForward();
+                break;
+            case "reload":
+                reload();
+                break;
+            case "home":
+                loadCurrent(HOME_URL);
+                break;
+            default:
+                showControlError("Comando Luminex sconosciuto: " + command);
+                return;
+        }
+
+        Toast.makeText(this, "Comando Luminex eseguito: " + command, Toast.LENGTH_SHORT).show();
+    }
+
+    private void showControlError(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
 
     private void openAddress(String input) {

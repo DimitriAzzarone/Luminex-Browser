@@ -8,11 +8,13 @@ on:
       - codex/luminex-browser
       - luminex-v2
       - luminex-v3-desktop
+      - luminex-ai
   pull_request:
     branches:
       - main
       - luminex-v2
       - luminex-v3-desktop
+      - luminex-ai
 
 jobs:
   build:
