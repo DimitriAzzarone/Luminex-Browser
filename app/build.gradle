@@ -7,7 +7,7 @@ android {
     compileSdk 35
 
     defaultConfig {
-        applicationId "com.dimitriazzarone.luminex"
+        applicationId "com.dimitriazzarone.luminex.ai"
         minSdk 24
         targetSdk 35
         versionCode 4
