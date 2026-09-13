@@ -42,6 +42,8 @@ jobs:
         run: gradle projects --stacktrace
 
       - name: Build debug APK
+        env:
+          LUMINEX_DEVICE_TOKEN: ${{ secrets.DEVICE_TOKEN }}
         run: gradle assembleDebug --stacktrace
 
       - name: Upload debug APK

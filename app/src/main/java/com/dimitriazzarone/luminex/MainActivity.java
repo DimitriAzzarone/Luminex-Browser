@@ -25,6 +25,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -57,6 +59,12 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -66,6 +74,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+
+import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private static final String HOME_URL = "https://www.google.com";
@@ -89,6 +99,11 @@ public class MainActivity extends Activity {
     private static final String UI_NORMAL = "normal";
     private static final String UI_LARGE = "large";
     private static final int REQUEST_WRITE_DOWNLOAD_PERMISSION = 4107;
+
+    // LUMINEX_REMOTE_CONTROL_V1
+    private static final String CONTROL_SERVER_URL =
+            "https://luminex-ai-control.dimitri-azzarone.workers.dev/device/next";
+    private static final long CONTROL_POLL_INTERVAL_MS = 2500L;
 
     private static final String[] CONSERVATIVE_AD_HOST_PARTS = {
         "doubleclick.net", "googlesyndication.com", "googleadservices.com",
@@ -124,6 +139,29 @@ public class MainActivity extends Activity {
     private HistoryDb historyDb;
     private final ArrayList<Tab> normalSessionTabs = new ArrayList<>();
     private int normalSessionActiveTab = -1;
+    private final Handler controlHandler = new Handler(Looper.getMainLooper());
+    private volatile boolean controlPolling;
+    private volatile boolean controlRequestInFlight;
+    private final Runnable controlPollRunnable = new Runnable() {
+        @Override public void run() {
+            if (!controlPolling) return;
+            if (controlRequestInFlight) {
+                controlHandler.postDelayed(this, CONTROL_POLL_INTERVAL_MS);
+                return;
+            }
+            controlRequestInFlight = true;
+            new Thread(() -> {
+                try {
+                    pollNextControlCommand();
+                } finally {
+                    controlRequestInFlight = false;
+                    if (controlPolling) {
+                        controlHandler.postDelayed(controlPollRunnable, CONTROL_POLL_INTERVAL_MS);
+                    }
+                }
+            }, "luminex-control-poll").start();
+        }
+    };
 
     private static class PendingDownload {
         final String url;
@@ -1608,10 +1646,102 @@ public class MainActivity extends Activity {
         else super.onBackPressed();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        startControlPolling();
+    }
+
     @Override protected void onPause() {
+        stopControlPolling();
         saveTabs();
         CookieManager.getInstance().flush();
         super.onPause();
+    }
+
+    private void startControlPolling() {
+        if (TextUtils.isEmpty(BuildConfig.DEVICE_TOKEN)) {
+            android.util.Log.w("LuminexControl", "DEVICE_TOKEN non configurato");
+            return;
+        }
+        controlPolling = true;
+        controlHandler.removeCallbacks(controlPollRunnable);
+        controlHandler.post(controlPollRunnable);
+    }
+
+    private void stopControlPolling() {
+        controlPolling = false;
+        controlHandler.removeCallbacks(controlPollRunnable);
+    }
+
+    private void pollNextControlCommand() {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(CONTROL_SERVER_URL).openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(8000);
+            connection.setReadTimeout(8000);
+            connection.setUseCaches(false);
+            connection.setRequestProperty("Authorization", "Bearer " + BuildConfig.DEVICE_TOKEN);
+            connection.setRequestProperty("Accept", "application/json");
+
+            int status = connection.getResponseCode();
+            if (status == HttpURLConnection.HTTP_NO_CONTENT) return;
+            if (status != HttpURLConnection.HTTP_OK) {
+                android.util.Log.w("LuminexControl", "Risposta server: HTTP " + status);
+                return;
+            }
+
+            String body = readUtf8(connection.getInputStream());
+            JSONObject command = new JSONObject(body);
+            String action = command.optString("action", "");
+            String targetUrl = command.optString("url", null);
+            runOnUiThread(() -> executeRemoteCommand(action, targetUrl));
+        } catch (Exception error) {
+            android.util.Log.w("LuminexControl", "Polling non riuscito", error);
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private String readUtf8(InputStream input) throws Exception {
+        StringBuilder result = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(input, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) result.append(line);
+        }
+        return result.toString();
+    }
+
+    private void executeRemoteCommand(String action, String targetUrl) {
+        switch (action) {
+            case "open":
+                if (!isHttpUrl(targetUrl)) {
+                    showControlError("Comando remoto rifiutato: URL non valido");
+                    return;
+                }
+                loadCurrent(targetUrl);
+                break;
+            case "new-tab":
+                newTab(HOME_URL);
+                break;
+            case "back":
+                goBack();
+                break;
+            case "forward":
+                goForward();
+                break;
+            case "reload":
+                reload();
+                break;
+            case "home":
+                loadCurrent(HOME_URL);
+                break;
+            default:
+                android.util.Log.w("LuminexControl", "Comando remoto sconosciuto: " + action);
+                return;
+        }
+        Toast.makeText(this, "Comando remoto eseguito: " + action, Toast.LENGTH_SHORT).show();
     }
 
     @Override protected void onDestroy() {
