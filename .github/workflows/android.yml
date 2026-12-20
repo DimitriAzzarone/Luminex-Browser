@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - codex/luminex-browser
+      - claude/controllo-ai
 
 jobs:
   build:
