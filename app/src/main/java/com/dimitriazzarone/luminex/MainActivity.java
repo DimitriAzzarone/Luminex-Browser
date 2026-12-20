@@ -61,6 +61,7 @@ import android.widget.Toast;
 import java.io.ByteArrayInputStream;
 import java.io.BufferedReader;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -76,6 +77,7 @@ import java.util.Locale;
 import java.util.Set;
 
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
 public class MainActivity extends Activity {
     private static final String HOME_URL = "https://www.google.com";
@@ -103,7 +105,23 @@ public class MainActivity extends Activity {
     // LUMINEX_REMOTE_CONTROL_V1
     private static final String CONTROL_SERVER_URL =
             "https://luminex-ai-control.dimitri-azzarone.workers.dev/device/next";
+    private static final String CONTROL_RESULT_URL =
+            "https://luminex-ai-control.dimitri-azzarone.workers.dev/device/result";
     private static final long CONTROL_POLL_INTERVAL_MS = 2500L;
+    private static final String CONTROL_READ_SCRIPT =
+            "(function(){"
+                    + "var links=[],seen={};"
+                    + "var as=document.querySelectorAll('a[href]');"
+                    + "for(var i=0;i<as.length&&links.length<150;i++){"
+                    + "var a=as[i],h=(a.href||'').replace(/\\/ref=[^?#]*/,'');"
+                    + "var t=(a.innerText||a.getAttribute('aria-label')||'')"
+                    + ".replace(/\\s+/g,' ').trim();"
+                    + "if(!t||!/^https?:/.test(h)||seen[h])continue;"
+                    + "seen[h]=1;links.push({t:t.substring(0,90),h:h});}"
+                    + "return JSON.stringify({url:location.href,title:document.title,"
+                    + "text:document.body?document.body.innerText.substring(0,40000):'',"
+                    + "links:links});"
+                    + "})()";
 
     private static final String[] CONSERVATIVE_AD_HOST_PARTS = {
         "doubleclick.net", "googlesyndication.com", "googleadservices.com",
@@ -142,6 +160,7 @@ public class MainActivity extends Activity {
     private final Handler controlHandler = new Handler(Looper.getMainLooper());
     private volatile boolean controlPolling;
     private volatile boolean controlRequestInFlight;
+    private volatile boolean controlPageLoading;
     private final Runnable controlPollRunnable = new Runnable() {
         @Override public void run() {
             if (!controlPolling) return;
@@ -417,6 +436,7 @@ public class MainActivity extends Activity {
             }
 
             @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                controlPageLoading = true;
                 tab.url = url == null ? HOME_URL : url;
                 if (tabs.indexOf(tab) == activeTab) address.setText(tab.url);
                 tab.blockedCount = 0;
@@ -424,6 +444,7 @@ public class MainActivity extends Activity {
             }
 
             @Override public void onPageFinished(WebView view, String url) {
+                controlPageLoading = false;
                 tab.url = url == null ? HOME_URL : url;
                 if (tabs.indexOf(tab) == activeTab) address.setText(tab.url);
                 CookieManager.getInstance().flush();
@@ -1695,7 +1716,8 @@ public class MainActivity extends Activity {
             JSONObject command = new JSONObject(body);
             String action = command.optString("action", "");
             String targetUrl = command.optString("url", null);
-            runOnUiThread(() -> executeRemoteCommand(action, targetUrl));
+            String commandId = command.optString("id", "");
+            runOnUiThread(() -> executeRemoteCommand(action, targetUrl, commandId));
         } catch (Exception error) {
             android.util.Log.w("LuminexControl", "Polling non riuscito", error);
         } finally {
@@ -1713,8 +1735,11 @@ public class MainActivity extends Activity {
         return result.toString();
     }
 
-    private void executeRemoteCommand(String action, String targetUrl) {
+    private void executeRemoteCommand(String action, String targetUrl, String commandId) {
         switch (action) {
+            case "read":
+                readActivePage(commandId, targetUrl);
+                return;
             case "open":
                 if (!isHttpUrl(targetUrl)) {
                     showControlError("Comando remoto rifiutato: URL non valido");
@@ -1742,6 +1767,83 @@ public class MainActivity extends Activity {
                 return;
         }
         Toast.makeText(this, "Comando remoto eseguito: " + action, Toast.LENGTH_SHORT).show();
+    }
+
+    private void readActivePage(String id, String targetUrl) {
+        if (TextUtils.isEmpty(id)) return;
+        if (activeTab < 0) {
+            sendReadResult(id, null, "nessuna scheda aperta");
+            return;
+        }
+        if (!javaScriptEnabled) {
+            sendReadResult(id, null, "JavaScript disattivato nel browser");
+            return;
+        }
+        if (!TextUtils.isEmpty(targetUrl)) {
+            if (!isHttpUrl(targetUrl)) {
+                sendReadResult(id, null, "URL non valido");
+                return;
+            }
+            controlPageLoading = true;
+            loadCurrent(targetUrl);
+        }
+        readWhenReady(id, System.currentTimeMillis() + 20000L);
+    }
+
+    private void readWhenReady(final String id, final long deadline) {
+        if (controlPageLoading && System.currentTimeMillis() < deadline) {
+            controlHandler.postDelayed(() -> readWhenReady(id, deadline), 500L);
+            return;
+        }
+        controlHandler.postDelayed(() -> extractActivePage(id), 1200L);
+    }
+
+    private void extractActivePage(final String id) {
+        if (activeTab < 0 || activeTab >= tabs.size()) {
+            sendReadResult(id, null, "nessuna scheda aperta");
+            return;
+        }
+        tabs.get(activeTab).webView.evaluateJavascript(CONTROL_READ_SCRIPT, value -> {
+            try {
+                Object parsed = new JSONTokener(value).nextValue();
+                sendReadResult(id, new JSONObject(String.valueOf(parsed)), null);
+            } catch (Exception error) {
+                sendReadResult(id, null, "lettura non riuscita");
+            }
+        });
+    }
+
+    private void sendReadResult(final String id, final JSONObject page, final String error) {
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                JSONObject body = page != null ? page : new JSONObject();
+                body.put("id", id);
+                body.put("ok", error == null);
+                if (error != null) body.put("error", error);
+                byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+
+                connection = (HttpURLConnection) new URL(CONTROL_RESULT_URL).openConnection();
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setConnectTimeout(8000);
+                connection.setReadTimeout(8000);
+                connection.setUseCaches(false);
+                connection.setRequestProperty("Authorization", "Bearer " + BuildConfig.DEVICE_TOKEN);
+                connection.setRequestProperty("Content-Type", "application/json");
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(bytes);
+                }
+                int status = connection.getResponseCode();
+                if (status != HttpURLConnection.HTTP_OK) {
+                    android.util.Log.w("LuminexControl", "Invio lettura: HTTP " + status);
+                }
+            } catch (Exception failure) {
+                android.util.Log.w("LuminexControl", "Invio lettura non riuscito", failure);
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }, "luminex-control-result").start();
     }
 
     @Override protected void onDestroy() {
